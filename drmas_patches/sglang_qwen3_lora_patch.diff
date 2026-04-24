@@ -1,0 +1,9 @@
+314a315,322
+>             # Strip peft LoRA naming (base_model.model. prefix, .base_layer. infix)
+>             if name.startswith('base_model.model.'):
+>                 name = name[len('base_model.model.'):]
+>             if '.base_layer.' in name:
+>                 name = name.replace('.base_layer.', '.')
+>             # Skip LoRA-specific weights (lora_A, lora_B) that don't belong in base model
+>             if 'lora_A' in name or 'lora_B' in name:
+>                 continue

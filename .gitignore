@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.Python
+
+# ML artifacts
+*.parquet
+*.safetensors
+*.bin
+*.pt
+*.ckpt
+models/
+outputs/
+checkpoints/
+wandb/
+
+# Logs (may contain sensitive info)
+*.log
+logs/
+
+# Temp
+.DS_Store
+.idea/
+.vscode/
+*~
+*.bak
+*.tmp
+
+# Local config
+.env
+config.local.*

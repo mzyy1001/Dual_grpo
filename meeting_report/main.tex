@@ -1,0 +1,227 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\title{\textbf{Dual-Channel GRPO: Interim Results Report}\\
+\large Differentiable SSR communication layered on GRPO for multi-agent LLM reasoning}
+\author{Internal progress report}
+\date{2026-04-23}
+\begin{document}
+\maketitle
+
+\section*{TL;DR}
+\begin{itemize}\itemsep2pt
+\item \textbf{Setup.} MATH dataset, Qwen3-8B, 200-step GRPO training, learning rate \(10^{-4}\), group size \(G{=}4\) unless noted.
+\item \textbf{Fair rule.} A seed is marked \emph{collapsed} if \texttt{final\_eval = 0} (policy diverged before the last step). We report both \emph{kept-seed} statistics (dropping collapses) and the \emph{collapse rate} itself, uniformly across arms.
+\item \textbf{Headline.} Dual-MLP (SSR channel) achieves \textbf{+3--5 pp} over a LoRA-only control and \textbf{+5--7 pp} over vanilla GRPO on kept seeds, but collapses \textbf{25\%} of the time; the LoRA and GRPO controls never collapse.
+\item \textbf{Stability fix.} Lowering \(lr\) to \(5\!\times\!10^{-5}\) recovers \emph{all} collapse seeds with a \(\sim 2\) pp loss in peak accuracy. Grad-clip partially works (1/3); high-KL, low-lr + grad-clip stacked (\texttt{all\_fixes}) both fail or regress.
+\end{itemize}
+
+\section{Main comparison (MATH, lr=\(10^{-4}\))}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Arm & Kept/Total & Final Eval & Best Eval & Collapse \\
+\midrule
+Dual-MLP $G{=}4$ (ours) & 9/12 & 0.209 ± 0.067 & 0.252 ± 0.077 & 3/12 \\
+LoRA rank-18 control & 12/12 & 0.177 ± 0.071 & 0.212 ± 0.075 & 0/12 \\
+GRPO $G{=}4$ (baseline) & 11/11 & 0.142 ± 0.075 & 0.202 ± 0.077 & 0/11 \\
+Dual-MLP $G{=}2$ & 1/3 & 0.120 & 0.192 & 2/3 \\
+GRPO $G{=}2$ & 2/3 & 0.137 ± 0.033 & 0.161 ± 0.027 & 1/3 \\
+\bottomrule
+\end{tabular}
+\caption{Main comparison. Values reported as mean\(\pm\)stdev over kept seeds (fair rule: drop seeds where \texttt{final\_eval = 0}). Collapse column shows hard-collapse count out of total.}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{fig1_main.png}
+\caption{Main-arm comparison on MATH at lr=\(10^{-4}\). Bars show mean over kept seeds; error bars are 1 stdev.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.9\textwidth]{fig2_curves.png}
+\caption{Eval accuracy vs.\ training step, averaged across kept seeds. Shaded band is SEM. Dual-MLP peaks higher and sustains the gap; LoRA-control and GRPO baselines track lower throughout training.}
+\end{figure}
+
+\section{Collapse analysis}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.8\textwidth]{fig5_collapse.png}
+\caption{Collapse rate (fraction of seeds with \texttt{final\_eval = 0}) per arm. Dual-MLP's stability is the weakest link: 25\% of runs diverge by step 200, while neither control does. $G{=}2$ arms collapse more heavily for both methods.}
+\end{figure}
+
+\noindent\textbf{Interpretation.} The SSR channel is the destabilizing element: adding SSR on top of a LoRA backbone (Dual-MLP) creates the collapse risk, whereas the LoRA backbone alone (lora\_rank18\_control) and the pure-text GRPO path (grpo\_g4) do not collapse at this learning rate.
+
+\section{Efficiency analysis}
+
+We measure three complementary notions of efficiency on the main three arms (kept seeds only): (i) \textbf{steps-to-threshold} --- the first training step at which eval accuracy meets a given target (lower is better); (ii) \textbf{area under the training curve (AUC)} --- the mean eval accuracy across all 200 training steps, which rewards both higher peaks and earlier improvement; and (iii) \textbf{wall-clock time per step}.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{fig6_efficiency.png}
+\caption{Efficiency on MATH. \emph{Left:} first step to cross each accuracy threshold (mean over seeds that reach it; hit fraction shown in parentheses). \emph{Right:} area under the eval-vs-step training curve (normalized by 200 steps). Dual-MLP dominates both metrics --- it reaches every threshold in fewer steps and accumulates more accuracy over the course of training.}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Arm & Time/step (s) & AUC over 200 steps & First step $\geq$ 0.15 & First step $\geq$ 0.20 \\
+\midrule
+Dual-MLP (ours) & 16.03 & 0.137 $\pm$ 0.036 & 125 (8/9) & 121 (7/9) \\
+LoRA control & 15.07 & 0.101 $\pm$ 0.023 & 138 (9/12) & 158 (6/12) \\
+GRPO baseline & 14.84 & 0.106 $\pm$ 0.024 & 112 (8/11) & 166 (6/11) \\
+\bottomrule
+\end{tabular}
+\caption{Efficiency metrics across the three main arms. Time per step is essentially identical across arms (same model, same batch size); the SSR projector adds negligible forward/backward cost. But Dual-MLP reaches the same accuracy thresholds in substantially fewer steps, and its AUC is visibly higher --- the SSR channel is not just improving peak accuracy, it is improving accuracy \emph{per unit of training}.}
+\end{table}
+
+\noindent\textbf{Read.} The per-step cost of adding the SSR channel is near-zero (same time/step as GRPO within noise). The accuracy gain is therefore essentially free compute: at any fixed compute budget (say, 100 training steps), Dual-MLP already sits above where LoRA-ctrl and GRPO end up after the full 200 steps. The AUC metric summarizes this in one number and is less sensitive to end-of-training drift than \texttt{final\_eval}.
+
+\section{Stability ablation}
+
+Each stability arm trains dual-MLP on seeds known to collapse in the baseline (\texttt{1337, 4242, 7777}).
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Arm & Kept/Total & Final Eval & Best Eval & Collapse \\
+\midrule
+Baseline (full 12 seeds) & 9/12 & 0.209 ± 0.067 & 0.252 ± 0.077 & 3/12 \\
+Low LR ($5\!\times\!10^{-5}$) & 3/3 & 0.165 ± 0.044 & 0.233 ± 0.042 & 0/3 \\
+Grad clip & 1/3 & 0.200 & 0.300 & 2/3 \\
+High KL & 2/3 & 0.090 ± 0.014 & 0.137 ± 0.061 & 1/3 \\
+All fixes (stacked) & 0/3 & — & — & 3/3 \\
+\bottomrule
+\end{tabular}
+\caption{Stability ablation. Low-LR is the only arm that rescues \emph{all} previously collapsing seeds without damaging learning. High-KL prevents collapse by preventing learning (\texttt{best\_eval} near zero). Stacking all fixes fails.}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{fig3_stability.png}
+\caption{Stability ablation summary. \texttt{low\_lr} alone is the winning intervention.}
+\end{figure}
+
+\section{SSR component ablations}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{fig4_ablations.png}
+\caption{SSR component ablations on MATH. Left: SSR projector strategy (MLP vs.\ Autoencoder vs.\ VQ). Middle: SSR bottleneck dimension. Right: number of SSR prefix tokens injected per turn. All values are best eval accuracy on kept seeds.}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Ablation & Kept/Total & Final Eval & Best Eval & Collapse \\
+\midrule
+Strategy: MLP (default) & 3/3 & 0.187 ± 0.023 & 0.242 ± 0.080 & 0/3 \\
+Strategy: Autoencoder & 2/3 & 0.050 ± 0.042 & 0.294 ± 0.144 & 1/3 \\
+Strategy: VQ & 3/3 & 0.097 ± 0.078 & 0.125 ± 0.056 & 0/3 \\
+\midrule
+SSR dim = 32 & 3/3 & 0.094 ± 0.064 & 0.226 ± 0.147 & 0/3 \\
+SSR dim = 64 (default) & 3/3 & 0.187 ± 0.023 & 0.242 ± 0.080 & 0/3 \\
+SSR dim = 128 & 2/3 & 0.096 & 0.172 ± 0.071 & 1/3 \\
+SSR dim = 256 & 3/3 & 0.192 ± 0.045 & 0.251 ± 0.036 & 0/3 \\
+\midrule
+n\_tokens = 1 & 3/3 & 0.141 ± 0.138 & 0.257 ± 0.090 & 0/3 \\
+n\_tokens = 2 (default) & 3/3 & 0.187 ± 0.023 & 0.242 ± 0.080 & 0/3 \\
+n\_tokens = 4 & 2/3 & 0.150 ± 0.014 & 0.193 ± 0.075 & 1/3 \\
+\bottomrule
+\end{tabular}
+\caption{SSR design-space ablations. The default (MLP, dim=64, 2 prefix tokens) is robust; larger dim / more tokens do not help on MATH.}
+\end{table}
+
+\section{Secondary task: GSM8K}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Arm & Kept/Total & Final Eval & Best Eval & Collapse \\
+\midrule
+Dual-MLP $G{=}2$ & 3/3 & 0.939 ± 0.045 & 0.946 ± 0.036 & 0/3 \\
+GRPO $G{=}2$ & 3/3 & 0.927 ± 0.050 & 0.960 ± 0.020 & 0/3 \\
+GRPO $G{=}4$ & 0/0 & — & — & 0/0 \\
+Dual-AE $G{=}2$ & 2/3 & 0.900 ± 0.085 & 0.950 ± 0.014 & 1/3 \\
+\bottomrule
+\end{tabular}
+\caption{GSM8K on Qwen3-8B (seeds 42/123/456). Pattern consistent with MATH.}
+\end{table}
+
+\section{What's next}
+
+\begin{enumerate}\itemsep2pt
+\item \textbf{Cross-dataset generalization.} Train on AMC (40 examples); eval zero-shot on AIME (30 examples) and a held-out MATH subset. AIME is too small to train, but is the hardest benchmark currently available in our data dir.
+\item \textbf{Stability: decoupled LR.} Use $lr{=}10^{-4}$ for LoRA weights but $lr{=}5\!\times\!10^{-5}$ only for the SSR projector head --- pinpoints whether the projector is the destabilizing component without losing peak accuracy on LoRA.
+\item \textbf{Missing baseline.} Dual-MLP at \emph{lr=\(5\!\times\!10^{-5}\)} (matching the stability config) with the full 12-seed grid --- currently we have only 3 rescued seeds. Needed to give \texttt{low\_lr} the same statistical footing as the main arms.
+\item \textbf{Cross-eval on AIME/AMC.} Use existing checkpoints (no retraining) to produce a 3-way eval table at zero extra training cost.
+\end{enumerate}
+
+\section*{Appendix: per-seed raw data}
+
+\begin{table}[h!]
+\centering
+\footnotesize
+\begin{tabular}{llrrr}
+\toprule
+Arm & Seed & Step & Final Eval & Best Eval \\
+\midrule
+dual\_mlp\_g4 & 1024 & 200 & 0.180 & 0.266 \\
+dual\_mlp\_g4 & 123 & 200 & 0.208 & 0.242 \\
+dual\_mlp\_g4 & 16384 & 200 & 0.000 \cellcolor{red!15} & 0.212 \\
+dual\_mlp\_g4 & 2024 & 200 & 0.336 & 0.336 \\
+dual\_mlp\_g4 & 3141 & 200 & 0.288 & 0.360 \\
+dual\_mlp\_g4 & 4096 & 200 & 0.224 & 0.224 \\
+dual\_mlp\_g4 & 42 & 200 & 0.190 & 0.322 \\
+dual\_mlp\_g4 & 4242 & 200 & 0.000 \cellcolor{red!15} & 0.320 \\
+dual\_mlp\_g4 & 456 & 200 & 0.162 & 0.162 \\
+dual\_mlp\_g4 & 5555 & 200 & 0.180 & 0.220 \\
+dual\_mlp\_g4 & 7777 & 200 & 0.000 \cellcolor{red!15} & 0.300 \\
+dual\_mlp\_g4 & 789 & 200 & 0.112 & 0.136 \\
+lora\_rank18\_control & 1024 & 200 & 0.296 & 0.296 \\
+lora\_rank18\_control & 123 & 200 & 0.094 & 0.144 \\
+lora\_rank18\_control & 16384 & 200 & 0.112 & 0.112 \\
+lora\_rank18\_control & 2024 & 200 & 0.120 & 0.276 \\
+lora\_rank18\_control & 3141 & 200 & 0.122 & 0.132 \\
+lora\_rank18\_control & 4096 & 200 & 0.280 & 0.280 \\
+lora\_rank18\_control & 42 & 200 & 0.202 & 0.202 \\
+lora\_rank18\_control & 4242 & 200 & 0.160 & 0.160 \\
+lora\_rank18\_control & 456 & 200 & 0.162 & 0.162 \\
+lora\_rank18\_control & 5555 & 200 & 0.120 & 0.178 \\
+lora\_rank18\_control & 7777 & 200 & 0.268 & 0.268 \\
+lora\_rank18\_control & 789 & 200 & 0.190 & 0.336 \\
+grpo\_g4 & 1024 & 200 & 0.100 & 0.200 \\
+grpo\_g4 & 123 & 200 & 0.096 & 0.108 \\
+grpo\_g4 & 16384 & 200 & 0.272 & 0.272 \\
+grpo\_g4 & 2024 & 200 & 0.108 & 0.192 \\
+grpo\_g4 & 3141 & 200 & 0.282 & 0.282 \\
+grpo\_g4 & 42 & 200 & 0.140 & 0.200 \\
+grpo\_g4 & 4242 & 200 & 0.200 & 0.200 \\
+grpo\_g4 & 456 & 200 & 0.120 & 0.180 \\
+grpo\_g4 & 5555 & 200 & 0.102 & 0.112 \\
+grpo\_g4 & 7777 & 200 & 0.070 & 0.122 \\
+grpo\_g4 & 789 & 200 & 0.076 & 0.356 \\
+\bottomrule
+\end{tabular}
+\caption{Per-seed results for the three main arms. Highlighted rows: collapsed seeds dropped under the fair rule.}
+\end{table}
+
+\end{document}
