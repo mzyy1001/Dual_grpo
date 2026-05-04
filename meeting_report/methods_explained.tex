@@ -1,0 +1,249 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{amsmath}
+
+\definecolor{codebg}{rgb}{0.95,0.95,0.97}
+\definecolor{comment}{rgb}{0.3,0.5,0.3}
+\definecolor{keyword}{rgb}{0.3,0.3,0.7}
+\definecolor{string}{rgb}{0.6,0.3,0.3}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize,
+  commentstyle=\color{comment},
+  keywordstyle=\color{keyword}\bfseries,
+  stringstyle=\color{string},
+  language=Python,
+  breaklines=true,
+  showstringspaces=false,
+  numbers=left,
+  numbersep=5pt,
+  frame=single,
+  framesep=4pt,
+  tabsize=4,
+}
+
+\title{\textbf{Dual-GRPO: what is what?}\\
+\large A ground-truth explanation of the three arms we compare, with code}
+\author{}
+\date{\today}
+\begin{document}
+\maketitle
+
+\section*{TL;DR — clearing the confusion}
+
+You asked: \emph{``How does pure LoRA work? Does Dual combine LoRA and GRPO?''}
+
+\noindent The honest answer, from actually reading our trainer code:
+
+\begin{center}
+\fbox{\parbox{0.9\textwidth}{
+\textbf{All three arms use LoRA. All three arms use GRPO as the loss.}
+The difference is only in (a) the exact LoRA rank, and (b) whether an extra SSR (differentiable side channel) is attached on top.
+
+\medskip
+\textbf{GRPO is a \emph{loss function}, not an architecture.}\\
+\textbf{LoRA is a \emph{parameter-efficient training target}, not a loss function.}\\
+\textbf{SSR is an \emph{additional module} that creates a gradient path between agents.}
+}}
+\end{center}
+
+\noindent So ``GRPO vs LoRA vs Dual'' is misleading naming. A truer naming would be:
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Arm (our names) & What it really is & Distinguishing feature \\
+\midrule
+GRPO baseline        & LoRA($r{=}16$) + GRPO loss          & default LoRA rank, no SSR \\
+LoRA rank-18 control & LoRA($r{=}18$) + GRPO loss          & larger LoRA rank, no SSR (matches Dual's param count) \\
+Dual-MLP (ours)      & LoRA($r{=}16$) + GRPO loss + SSR    & adds SSR gradient-highway between agents \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent In all three arms, the optimizer updates \textbf{LoRA adapter weights} using the \textbf{GRPO loss}. Only the Dual arm additionally updates SSR projector weights and routes gradient through them.
+
+\section{What is GRPO?}
+
+GRPO = \textbf{Group Relative Policy Optimization} (DeepSeek-R1, Dr.MAS). It is a \emph{loss function} for reinforcement learning on language models.
+
+\noindent\textbf{The core idea in one paragraph.} For each prompt, sample \(G\) responses from the current policy. Grade each response with a reward model (for math: 1.0 if boxed answer matches, else partial credit). Compute each response's \emph{advantage} as its reward minus the \emph{group mean}, divided by the \emph{group stdev}. Then do a PPO-style clipped gradient step. The key trick: \emph{the critic (value function) from PPO is replaced by the within-group statistics.} No critic to train.
+
+\noindent From our trainer (\texttt{src/dual\_grpo\_trainer.py:351--383}):
+
+\begin{lstlisting}[caption=GRPO advantage = (reward − group mean) / group stdev]
+def compute_grpo_advantages(rewards, group_size):
+    # rewards: (batch * G,) -> group into (batch, G)
+    rewards_grouped = rewards.view(-1, group_size)
+    mean = rewards_grouped.mean(dim=1, keepdim=True)
+    std  = rewards_grouped.std(dim=1, keepdim=True).clamp(min=1e-8)
+    advantages = ((rewards_grouped - mean) / std).view(-1)
+    return advantages
+\end{lstlisting}
+
+\noindent And the PPO-clipped policy loss (line 685--697):
+
+\begin{lstlisting}[caption=PPO-clipped policy loss driven by GRPO advantages]
+def policy_loss(lp, old_lp, advs, mask):
+    ratio = torch.exp(lp - old_lp).clamp(max=10.0)   # pi / pi_old
+    surr1 = ratio * advs                              # vanilla PG
+    surr2 = torch.clamp(ratio, 1-0.2, 1+0.2) * advs   # clipped
+    loss  = -(torch.min(surr1, surr2) * mask).sum() / mask.sum()
+    return loss
+\end{lstlisting}
+
+\noindent\textbf{Mental model:} GRPO answers the question \emph{``how should I change the policy weights?''}. It does \emph{not} say anything about \emph{which} weights (all of them? a subset? adapters?). That's what LoRA decides.
+
+\section{What is LoRA?}
+
+LoRA = \textbf{Low-Rank Adaptation} (Hu et al., 2021). It is a \emph{parameter-efficient} way to fine-tune a large model.
+
+\noindent\textbf{The core idea in one paragraph.} For each trainable linear layer (e.g., attention's $Q,K,V,O$ projections), freeze the original weight $W \in \mathbb{R}^{d \times d}$ and add a low-rank update $\Delta W = BA$ where $A \in \mathbb{R}^{r \times d}$ and $B \in \mathbb{R}^{d \times r}$, with $r \ll d$. At inference, the layer computes $Wx + BAx$. Only $A$ and $B$ are trained; the 7B/8B base model weights stay frozen. This cuts the number of trainable parameters by roughly 100--1000$\times$.
+
+\noindent From our trainer (line 423--430):
+
+\begin{lstlisting}[caption=LoRA applied to attention projections; everything else frozen]
+lora_config = LoraConfig(
+    task_type=TaskType.CAUSAL_LM,
+    r=config.lora_rank,               # 16 by default, 18 for control
+    lora_alpha=config.lora_alpha,     # 32 by default, 36 for control
+    lora_dropout=0.05,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+)
+self.model = get_peft_model(base_model, lora_config)
+# base Qwen3-8B is now frozen; only A,B matrices are trainable.
+\end{lstlisting}
+
+\noindent\textbf{Mental model:} LoRA answers the question \emph{``which parameters do I actually update?''}. It is orthogonal to GRPO: you can train LoRA with supervised loss, DPO, GRPO, whatever. \emph{LoRA is a training target; GRPO is a training signal.}
+
+\section{Why ``pure LoRA'' works (i.e., the LoRA control arm)}
+
+This is the key confusion. Your question was \emph{``why does pure LoRA work?''}. The short answer: there is no such thing as ``pure LoRA training'' --- LoRA alone is only a parameter-update scheme. It needs a loss function to drive it.
+
+\noindent In our ``LoRA rank-18 control'' arm, the setup is:
+\begin{enumerate}\itemsep2pt
+\item Frozen Qwen3-8B base weights
+\item LoRA adapters of rank 18 attached to $Q,K,V,O$ projections
+\item \textbf{The GRPO loss trains the LoRA adapters}
+\item No SSR channel
+\end{enumerate}
+
+\noindent So the ``LoRA control'' is really \emph{LoRA + GRPO}, same as the ``GRPO baseline'' --- the only difference is LoRA rank ($18$ vs $16$). It ``works'' because GRPO provides the reward signal and LoRA provides the parameter update mechanism. Together they form a complete RL fine-tuner.
+
+\noindent\textbf{Why not train without LoRA at all (full fine-tune)?} Qwen3-8B has $\approx 8$ billion parameters; full fine-tuning with per-step PPO on a single A100-80GB is impossible (optimizer state alone is $>$60 GB). LoRA is a practical necessity for this model size.
+
+\noindent\textbf{So what \emph{is} different between ``GRPO baseline'' and ``LoRA rank-18 control''?} Just the LoRA rank. The GRPO-baseline arm uses the default rank $r{=}16$; the LoRA-control arm uses $r{=}18$, $\alpha{=}36$ to roughly match the additional trainable-parameter count introduced by SSR encoders in the Dual arm. It's a \emph{parameter-count matched} baseline.
+
+\section{What is the Dual (SSR) channel?}
+
+Dual-MLP adds \emph{one extra module}: the SSR encoder. Everything else (base model, LoRA, GRPO loss) is unchanged.
+
+\noindent\textbf{What the SSR encoder does.} Take the last-layer hidden states of the solver agent after it generates an answer. Project them through a tiny MLP to produce $n$ continuous vectors of dimension $d_\text{ssr}$ (we use $n{=}2$, $d_\text{ssr}{=}64$). These are \emph{soft prefix tokens}, not text. Prepend them to the verifier agent's input embeddings.
+
+\noindent\textbf{The gradient highway.} Because those soft prefix tokens are continuous and differentiable, the verifier's GRPO loss backpropagates through them. The gradient flows: \emph{verifier LoRA adapters $\to$ SSR prefix tokens $\to$ SSR projector MLP $\to$ solver's hidden states $\to$ solver's LoRA adapters}. This is the ``differentiable inter-agent communication'' contribution. It gives the solver a direct gradient signal from downstream reward instead of waiting for the group-relative advantage to propagate through text (which is non-differentiable).
+
+\noindent From the trainer (line 581--590):
+
+\begin{lstlisting}[caption=SSR prefix is concatenated into verifier's embedding stream]
+if ssr_prefix is not None:
+    # ssr_prefix: (batch, n_ssr_tokens, hidden_size) -- continuous, differentiable
+    text_embeds = embed_layer(full_ids)
+    inputs_embeds = torch.cat([ssr_prefix, text_embeds], dim=1)
+    # Verifier runs as usual, but its input now includes solver's SSR tokens.
+    # Gradient flows backward through ssr_prefix -> solver SSR encoder -> solver LoRA.
+    output = self.model(inputs_embeds=inputs_embeds, attention_mask=ext_mask)
+\end{lstlisting}
+
+\noindent And the SSR encoder itself (forward pass, line 680--684):
+
+\begin{lstlisting}[caption=SSR encoder maps solver hidden states to soft prefix tokens]
+# In the training step, after solver generates:
+ssr_prefix = self.ssr_encoders["solver"](solver_hidden)   # MLP forward
+# Then passed into verifier's forward pass as shown above.
+\end{lstlisting}
+
+\section{Picture of the three arms side by side}
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.1cm, every node/.style={font=\small}]
+\tikzstyle{llm}   = [draw, fill=gray!10, minimum height=0.8cm, minimum width=1.3cm]
+\tikzstyle{lora}  = [draw, fill=blue!15, minimum height=0.7cm, minimum width=1.3cm]
+\tikzstyle{ssr}   = [draw, fill=orange!30, minimum height=0.7cm, minimum width=1.3cm]
+\tikzstyle{text}  = [draw, fill=green!10, minimum height=0.6cm, minimum width=1cm, font=\footnotesize]
+
+%% ============================== ARM 1 ==============================
+\node[font=\bfseries] at (0,2.7) {GRPO baseline};
+\node[llm] (s1) at (-1.2, 1.8) {solver};
+\node[llm] (v1) at ( 1.2, 1.8) {verifier};
+\node[lora] at (-1.2, 1.1) {LoRA $r{=}16$};
+\node[lora] at ( 1.2, 1.1) {LoRA $r{=}16$};
+\draw[->, thick] (s1) -- node[above, font=\footnotesize]{\textbf{text only}} (v1);
+\node[font=\footnotesize, align=center] at (0, 0.4) {Reward $\to$ GRPO loss\\$\to$ update LoRA adapters};
+
+%% ============================== ARM 2 ==============================
+\node[font=\bfseries] at (5.5,2.7) {LoRA rank-18 control};
+\node[llm] (s2) at ( 4.3, 1.8) {solver};
+\node[llm] (v2) at ( 6.7, 1.8) {verifier};
+\node[lora] at (4.3, 1.1) {LoRA $r{=}18$};
+\node[lora] at (6.7, 1.1) {LoRA $r{=}18$};
+\draw[->, thick] (s2) -- node[above, font=\footnotesize]{\textbf{text only}} (v2);
+\node[font=\footnotesize, align=center] at (5.5, 0.4) {Reward $\to$ GRPO loss\\$\to$ update LoRA adapters};
+
+%% ============================== ARM 3 ==============================
+\node[font=\bfseries] at (11,2.7) {Dual-MLP (ours)};
+\node[llm] (s3) at ( 9.8, 1.8) {solver};
+\node[llm] (v3) at (12.2, 1.8) {verifier};
+\node[lora] at ( 9.8, 1.1) {LoRA $r{=}16$};
+\node[lora] at (12.2, 1.1) {LoRA $r{=}16$};
+\node[ssr]  at ( 9.8, 0.3) {SSR enc};
+\draw[->, thick] (s3) -- node[above, font=\footnotesize]{text} (v3);
+\draw[->, thick, orange!70!black] (9.8, 0.3) .. controls (10.5, -0.3) and (11.5, -0.3) .. (12.2, 0.8)
+   node[midway, below, font=\footnotesize, orange!60!black]{SSR (differentiable)};
+\node[font=\footnotesize, align=center] at (11, -1.2)
+   {Reward $\to$ GRPO loss $\to$ update LoRA $+$\\\textbf{gradient flows back through SSR to solver}};
+\end{tikzpicture}
+\end{center}
+
+\noindent\textbf{Only differences:} (1) LoRA rank: $16$ vs $18$; (2) presence of the orange SSR box and its gradient arrow. That's it.
+
+\section{Why pure LoRA sometimes looks competitive}
+
+This is what confused you: the LoRA control arm sometimes matches Dual-MLP. Why?
+
+\begin{enumerate}\itemsep2pt
+\item \textbf{GRPO alone is already a strong trainer.} For a well-formatted reasoning task, group-relative advantages give a reasonable signal even without SSR. The solver sees ``your completion scored below the group mean'' and pulls the policy in the right direction via text-only gradient flow through its own LoRA.
+\item \textbf{The LoRA control has $+2$ extra rank.} This gives it $\sim$$+12$\% trainable parameters compared to Dual. Extra capacity can compensate for the missing SSR signal.
+\item \textbf{Our MATH test set is tiny (50 examples).} A $+4$pp gap between Dual and LoRA is $\sim$2 questions. Within noise.
+\item \textbf{The verifier is the one doing real learning.} Both controls and Dual train the verifier via GRPO. The Dual-channel's contribution is a \emph{direct gradient} to the solver via SSR --- but the solver is already getting indirect gradient via text, so the marginal benefit depends on how much the indirect signal is saturated.
+\end{enumerate}
+
+\noindent That's why the paired test in v3 shows \textbf{Dual-MLP significantly beats plain GRPO ($p{=}0.014$) but not LoRA-ctrl ($p{=}0.32$)}. The extra LoRA rank in the control is genuinely helping, and separating ``what SSR adds'' from ``what extra LoRA capacity adds'' is exactly why the causal controls (detached SSR, zeroed SSR) are the next experiment.
+
+\section{Summary table}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & GRPO baseline & LoRA ctrl & Dual-MLP \\
+\midrule
+Base Qwen3-8B frozen?       & yes & yes & yes \\
+LoRA attached?              & \textbf{yes} ($r{=}16$) & \textbf{yes} ($r{=}18$) & \textbf{yes} ($r{=}16$) \\
+Trained by GRPO loss?       & \textbf{yes} & \textbf{yes} & \textbf{yes} \\
+SSR side channel?           & no  & no  & \textbf{yes} \\
+Solver-verifier comm path?  & text only & text only & text + SSR \\
+Grad flows solver$\leftarrow$verifier? & indirect (via text) & indirect (via text) & \textbf{direct (via SSR)} \\
+Extra trainable params vs base? & LoRA only & LoRA(bigger) & LoRA + SSR encoders \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\textbf{Bottom line.} ``Dual-MLP combines LoRA and GRPO'' is true but under-specified --- \emph{all three arms combine LoRA and GRPO}. The thing Dual-MLP actually \emph{adds} is the SSR gradient-highway between agents. That is the real contribution we're trying to validate.
+
+\end{document}

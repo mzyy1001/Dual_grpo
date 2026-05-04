@@ -1,0 +1,21 @@
+{
+  "round": 2,
+  "threadId": "019db882-f97d-7f91-bad1-f4dac8fc4785",
+  "status": "in_progress",
+  "difficulty": "medium",
+  "last_score": 5.5,
+  "last_verdict": "almost",
+  "pending_experiments": [
+    "amc_training (in flight GPUs 5/6/7, ~3-4h left)",
+    "aime_zeroshot_on_math_ckpts (in flight GPU 2, ~1-2h left)",
+    "causal_controls_chained (waiting on AMC, will launch GPU 4)",
+    "lr_matched_chained (waiting on AMC, will launch GPUs 5/6/7)",
+    "hierarchical_bootstrap (deferred: needs per-example data from zero-shot eval)"
+  ],
+  "scripts_staged": {
+    "chain_after_amc_v2.sh": "waiting for 'ALL DONE' in chain_amc.log, PID 595542",
+    "run_causal_controls.sh": "uses scripts/causal_intervention_eval.py (written)",
+    "run_lr_matched.sh": "uses --ssr-lr flag (added to trainer)"
+  },
+  "timestamp": "2026-04-23T12:40:00"
+}

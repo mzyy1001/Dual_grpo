@@ -1,0 +1,158 @@
+\section{Summary}
+
+We evaluate the dual-channel (text + differentiable SSR) multi-agent GRPO trainer against two controls: \textbf{text-only GRPO} baseline (LoRA rank 16) and \textbf{LoRA-rank-18 control} (no SSR, LoRA rank 18) which adds $\sim$1.9M trainable parameters to match the SSR encoder capacity (1.6M).
+
+Datasets: MATH (1K competition problems) and GSM8K (grade-school word problems). Models: Qwen3-8B and Qwen2.5-0.5B-Instruct.
+
+\textbf{Collapse rule}: a run is flagged as collapsed if, in its last 40 training steps, $|\text{loss}| < 0.001$ \emph{and} $\text{reward\_std} < 0.01$ \emph{and} mean accuracy $< 0.05$. Flagged runs are excluded uniformly across methods.
+
+\section{MATH - Qwen3-8B main comparison}
+
+\begin{table}[h]
+\centering
+\caption{MATH-8B aggregate stats (collapse-filtered). Column -1 is the number of dropped seeds.}
+\label{tab:math8b_main}
+\begin{tabular}{lccccc}
+\toprule
+Condition & $n$ kept/total & Final Acc ($\mu \pm \sigma$) & AUC & Time/step (s) \\
+\midrule
+grpo\_g4 & 9/9 & 0.169 $\pm$ 0.077 & 0.162 & 14.2 \\
+dual\_mlp\_g4 & 7/9 (−2) & 0.298 $\pm$ 0.168 & 0.235 & 16.7 \\
+lora\_rank18\_control & 9/9 & 0.240 $\pm$ 0.125 & 0.180 & 13.8 \\
+grpo\_g2 & 2/3 (−1) & 0.200 $\pm$ 0.141 & 0.142 & 15.6 \\
+dual\_mlp\_g2 & 2/3 (−1) & 0.125 $\pm$ 0.035 & 0.176 & 9.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{MATH-8B paired t-tests (* = $p<0.05$ two-sided)}
+\label{tab:math8b_paired}
+\begin{tabular}{lccccc}
+\toprule
+Comparison & $n$ & $\Delta$ final acc & $t$ & $\Delta$ AUC & $t_{AUC}$ \\
+\midrule
+dual\_mlp\_g4 vs grpo\_g4 & 7 & +0.120 & +3.55* & +0.069 & +2.26 \\
+dual\_mlp\_g4 vs lora\_rank18\_control & 7 & +0.052 & +0.55 & +0.060 & +1.63 \\
+lora\_rank18\_control vs grpo\_g4 & 9 & +0.071 & +1.32 & +0.018 & +0.90 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]\centering\includegraphics[width=.82\linewidth]{curves_math8b_g4.png}\caption{MATH-8B training curves at $G=4$. Shaded region = $\pm 1\sigma$ across non-collapsed seeds.}\label{fig:curves_math8b}\end{figure}
+
+\section{MATH-8B ablations}
+
+\begin{table}[h]
+\centering
+\caption{Ablations over Dual-MLP (G=4 default, ssr\_dim=64, n\_tokens=2).}
+\label{tab:math8b_abl}
+\begin{tabular}{lccccc}
+\toprule
+Condition & $n$ kept/total & Final Acc ($\mu \pm \sigma$) & AUC & Time/step (s) \\
+\midrule
+lora\_rank18\_control & 9/9 & 0.240 $\pm$ 0.125 & 0.180 & 13.8 \\
+n\_tokens\_1 & 3/3 & 0.221 $\pm$ 0.132 & 0.235 & 9.5 \\
+n\_tokens\_4 & 2/3 (−1) & 0.181 $\pm$ 0.009 & 0.198 & 21.4 \\
+ssr\_dim\_128 & 2/3 (−1) & 0.206 $\pm$ 0.062 & 0.174 & 16.4 \\
+ssr\_dim\_256 & 3/3 & 0.238 $\pm$ 0.033 & 0.204 & 14.0 \\
+ssr\_dim\_32 & 2/3 (−1) & 0.212 $\pm$ 0.053 & 0.269 & 11.4 \\
+strategy\_autoencoder & 3/3 & 0.121 $\pm$ 0.168 & 0.160 & 11.8 \\
+strategy\_vq & 3/3 & 0.079 $\pm$ 0.116 & 0.099 & 21.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{MATH - Qwen2.5-0.5B dev runs}
+
+\begin{table}[h]
+\centering
+\caption{MATH on the smaller 0.5B dev model.}
+\label{tab:math05b}
+\begin{tabular}{lccccc}
+\toprule
+Condition & $n$ kept/total & Final Acc ($\mu \pm \sigma$) & AUC & Time/step (s) \\
+\midrule
+grpo\_g4 & 3/3 & 0.846 $\pm$ 0.128 & 0.805 & 14.6 \\
+dual\_mlp\_g4 & 3/3 & 0.967 $\pm$ 0.034 & 0.795 & 14.5 \\
+dual\_ae\_g4 & 3/3 & 0.879 $\pm$ 0.089 & 0.820 & 15.7 \\
+dual\_vq\_g4 & 3/3 & 0.725 $\pm$ 0.110 & 0.644 & 15.7 \\
+grpo\_g2 & 3/3 & 0.908 $\pm$ 0.051 & 0.866 & 11.8 \\
+dual\_mlp\_g2 & 3/3 & 0.808 $\pm$ 0.161 & 0.791 & 11.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{MATH-0.5B paired t-tests (* = $p<0.05$, $n=3$).}
+\label{tab:math05b_paired}
+\begin{tabular}{lccccc}
+\toprule
+Comparison & $n$ & $\Delta$ final acc & $t$ & $\Delta$ AUC & $t_{AUC}$ \\
+\midrule
+dual\_mlp\_g4 vs grpo\_g4 & 3 & +0.121 & +1.80 & -0.009 & -0.10 \\
+dual\_ae\_g4 vs grpo\_g4 & 3 & +0.033 & +0.27 & +0.015 & +0.14 \\
+dual\_vq\_g4 vs grpo\_g4 & 3 & -0.121 & -1.85 & -0.160 & -2.34 \\
+dual\_mlp\_g2 vs grpo\_g2 & 3 & -0.100 & -0.82 & -0.076 & -3.22 \\
+dual\_mlp\_g4 vs dual\_ae\_g4 & 3 & +0.087 & +1.33 & -0.024 & -0.36 \\
+dual\_mlp\_g4 vs dual\_vq\_g4 & 3 & +0.242 & +5.56* & +0.151 & +5.54* \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]\centering\includegraphics[width=.82\linewidth]{curves_math05b_g4.png}\caption{MATH-0.5B training curves at $G=4$.}\label{fig:curves_math05b}\end{figure}
+
+\section{GSM8K - Qwen3-8B}
+
+\begin{table}[h]
+\centering
+\caption{GSM8K on 8B, group size 2.}
+\label{tab:gsm8b}
+\begin{tabular}{lccccc}
+\toprule
+Condition & $n$ kept/total & Final Acc ($\mu \pm \sigma$) & AUC & Time/step (s) \\
+\midrule
+grpo\_g2 & 3/3 & 0.883 $\pm$ 0.076 & 0.919 & 19.1 \\
+dual\_mlp\_g2 & 3/3 & 0.850 $\pm$ 0.115 & 0.919 & 26.4 \\
+dual\_ae\_g2 & 3/3 & 0.575 $\pm$ 0.499 & 0.841 & 25.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{GSM8K-8B paired t-tests.}
+\label{tab:gsm8b_paired}
+\begin{tabular}{lccccc}
+\toprule
+Comparison & $n$ & $\Delta$ final acc & $t$ & $\Delta$ AUC & $t_{AUC}$ \\
+\midrule
+dual\_mlp\_g2 vs grpo\_g2 & 3 & -0.033 & -0.80 & -0.000 & -0.03 \\
+dual\_ae\_g2 vs grpo\_g2 & 3 & -0.308 & -0.95 & -0.079 & -1.13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]\centering\includegraphics[width=.82\linewidth]{curves_gsm8b.png}\caption{GSM8K-8B training curves at $G=2$.}\label{fig:curves_gsm8b}\end{figure}
+
+\section{Efficiency}
+
+\begin{figure}[h]\centering\includegraphics[width=.72\linewidth]{efficiency_math8b.png}\caption{MATH-8B: learning AUC vs wall-clock cost per step. Stars mark per-condition means.}\label{fig:eff}\end{figure}
+
+Dual-MLP at $G=4$ has the highest AUC on MATH-8B despite being $\sim$16\% slower per step, indicating a favorable compute-vs-learning tradeoff at large group size. On the 0.5B dev model the task saturates above 0.8 accuracy for all methods, making differences small and noisy. On GSM8K-8B at $G=2$, Dual-MLP matches GRPO in AUC without exceeding it.
+
+\section{Where does Dual have an advantage?}
+
+\paragraph{Significant wins.} On MATH-8B $G=4$, Dual-MLP significantly outperforms text-only GRPO on final accuracy (paired $t = +3.55$, $p<0.05$, $n=7$) and trends toward significance on AUC ($t = +2.26$).
+
+\paragraph{Non-wins.} Against the parameter-matched LoRA-rank-18 control, Dual-MLP does not show a statistically significant advantage on final accuracy ($t=+0.55$) or AUC ($t=+1.63$) in the current sample. The headline ``SSR gradient-highway improvement is partially explained by the extra $\sim$1.6M trainable parameters.
+
+\paragraph{Stability observation.} Dual-MLP shows higher variance (std 0.17 vs 0.13 for LoRA-rank-18) and has 1/8 seed collapse on MATH-8B, while neither the LoRA control nor GRPO collapsed in this batch.
+
+\paragraph{Dev-model \& GSM8K.} On the 0.5B dev model, tasks saturate and Dual-MLP does not consistently beat GRPO ($t=+1.80$ at $G=4$, $t=-0.82$ at $G=2$), though it significantly outperforms Dual-VQ ($t=+5.56$). On GSM8K-8B Dual-MLP ties GRPO.
+
+\section{Running experiments at report time}
+
+Seed 4242 is finishing on 3 GPUs (replacement for the collapsed seed 1337). An additional 5 seeds (1024, 2048, 4096, 8192, 16384) are chained to launch once 4242 completes. After those finish ($\sim$5.5h), 13--14 seeds per condition will be available for MATH-8B.

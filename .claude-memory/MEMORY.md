@@ -1,0 +1,5 @@
+- [Multi-agent train project](project_multi_agent_train.md) — Differentiable SSR communication for LLM multi-agent systems, ongoing experiments
+- [Aliyun GPU server](reference_aliyun_server.md) — Remote server at 42.121.161.85 for parallel runs
+- [Chen GPU server](reference_chen_server.md) — 8x A100-80GB at 122.225.39.134:2222, key ~/.ssh/id_server_chen
+- [SCP datasets to servers](feedback_scp_datasets.md) — Download locally + SCP, don't try network fixes on restricted servers
+- [Dual-channel company idea](project_dual_channel_company.md) — Next paper: multi-agent company with text + SSR dual channels

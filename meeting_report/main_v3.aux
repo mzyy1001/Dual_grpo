@@ -1,0 +1,31 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyperFirstAtBeginDocument{\AtBeginDocument}
+\HyperFirstAtBeginDocument{\ifx\hyper@anchor\@undefined
+\global\let\oldcontentsline\contentsline
+\gdef\contentsline#1#2#3#4{\oldcontentsline{#1}{#2}{#3}}
+\global\let\oldnewlabel\newlabel
+\gdef\newlabel#1#2{\newlabelxx{#1}#2}
+\gdef\newlabelxx#1#2#3#4#5#6{\oldnewlabel{#1}{{#2}{#3}}}
+\AtEndDocument{\ifx\hyper@anchor\@undefined
+\let\contentsline\oldcontentsline
+\let\newlabel\oldnewlabel
+\fi}
+\fi}
+\global\let\hyper@last\relax 
+\gdef\HyperFirstAtBeginDocument#1{#1}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Locked post-hoc divergence diagnostic}{1}{section.1}\protected@file@percent }
+\newlabel{sec:criterion}{{1}{1}{Locked post-hoc divergence diagnostic}{section.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Primary results}{1}{section.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Paired statistical tests (common kept seeds)}{1}{section.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Main comparison on MATH (Qwen3-8B, 200 steps, lr=$10^{-4}$, $G$=4). Primary accuracy metrics are computed on non-divergent seeds under the locked post-hoc diagnostic (\S  \ref  {sec:criterion}). The divergence rate is reported as a \emph  {separate primary metric} so method stability cannot be hidden by the exclusion. All-seed final is included as a sanity column.\relax }}{2}{table.caption.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces \emph  {Left:} final-eval (solid) and best-eval (hatched) accuracy on non-divergent seeds under the locked post-hoc diagnostic. \emph  {Right:} method-stability reported separately --- Dual-MLP has a 25\% divergence rate, both controls have 0\%. Reporting this alongside accuracy prevents the exclusion rule from hiding the instability.\relax }}{2}{figure.caption.3}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Paired differences on common non-divergent seeds. $\dagger p<0.10$, $* p<0.05$, $** p<0.01$, $*** p<0.001$.\relax }}{2}{table.caption.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Efficiency (all seeds, honest accounting)}{2}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5}Takeaways}{2}{section.5}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Paired differences with 95\% bootstrap CI on common kept seeds. Dual-MLP shows directionally positive gaps over both controls; statistical significance depends on sample size which we are working to increase.\relax }}{3}{figure.caption.5}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces \emph  {Left:} mean training steps to reach each threshold, all seeds, non-hitters censored at step 200. \emph  {Right:} fraction of all seeds that ever hit the threshold --- including divergent ones. The efficiency advantage holds under the most conservative accounting.\relax }}{3}{figure.caption.6}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Dual-MLP reaches $\geq 0.20$ accuracy in \textbf  {83\%} of all seeds (including ones that later diverge!) and reaches that threshold \textbf  {27\% faster in wall-clock}, despite the $\sim $8\% per-step SSR overhead.\relax }}{3}{table.caption.7}\protected@file@percent }
+\gdef \@abspage@last{4}

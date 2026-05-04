@@ -1,0 +1,31 @@
+__pycache__/
+*.pyc
+*.pyo
+*.so
+.DS_Store
+
+# verl/training runtime
+checkpoints/
+runs/
+wandb/
+outputs/
+*.log
+*.pt
+*.bin
+*.safetensors
+
+# data caches
+data/*.parquet
+data/*.json
+data/cache/
+
+# editor
+.vscode/
+.idea/
+*.swp
+
+# Upstream reference repos (re-clone on new PC if needed)
+# https://github.com/TsinghuaC3I/MARTI.git
+marti_base/
+# https://github.com/pettingllms-ai/PettingLLMs.git
+pettingllms_base/
